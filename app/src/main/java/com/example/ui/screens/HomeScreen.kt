@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ads.TunoBannerAdSlot
 import com.example.ads.TunoNativeAdCard
 import com.example.data.local.AlbumEntity
 import com.example.data.local.SongEntity
@@ -95,6 +96,7 @@ fun HomeScreen(
     onDownloadSong: (SongEntity) -> Unit,
     onShareSong: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
+    isAdSdkReady: Boolean = false,
     nativeAd: NativeAdDetails? = null
 ) {
     val selectedAlbum = selectedAlbumId?.let { id -> albums.find { it.id == id } }
@@ -210,6 +212,13 @@ fun HomeScreen(
                             }
                         }
                     )
+                }
+            }
+
+            // 2b. High-Fill Start.io Banner Ad Slot (auto-hides gracefully when offline or unfilled)
+            if (isAdSdkReady) {
+                item(key = "home_banner_ad") {
+                    TunoBannerAdSlot(isSdkReady = true)
                 }
             }
 

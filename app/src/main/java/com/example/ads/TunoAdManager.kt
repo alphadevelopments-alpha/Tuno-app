@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Manages Start.io SDK initialization, Rewarded Video Ads for offline downloads,
+ * Manages Start.io SDK initialization, Banner readiness, Rewarded Video Ads (with
+ * full-screen Automatic Interstitial fallback for high fill rate on new App IDs),
  * and Native Ads for the Tuno Home feed.
  *
  * Works seamlessly for direct/sideloaded APKs without requiring Google Play Store.
@@ -31,23 +32,29 @@ object TunoAdManager {
     private const val TAG = "TunoAdManager"
     private const val START_IO_APP_ID = "211567541"
     private const val MAX_RETRY_ATTEMPTS = 3
-    private const val RETRY_DELAY_MS = 4_000L
+    private const val RETRY_DELAY_MS = 5_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    val isEmulator: Boolean by lazy { detectEmulator() }
 
     @Volatile
     private var isInitialized = false
     @Volatile
-    private var isLoadingRewarded = false
+    private var isLoadingDownloadAd = false
     @Volatile
     private var isLoadingNative = false
     @Volatile
-    private var rewardedRetryCount = 0
+    private var downloadAdRetryCount = 0
     @Volatile
     private var nativeRetryCount = 0
 
-    private var cachedRewardedAd: StartAppAd? = null
+    private var cachedDownloadAd: StartAppAd? = null
+    private var cachedDownloadAdIsRewardedVideo = true
     private var activeNativeAdLoader: StartAppNativeAd? = null
+
+    private val _isSdkInitialized = MutableStateFlow(false)
+    val isSdkInitialized: StateFlow<Boolean> = _isSdkInitialized.asStateFlow()
 
     private val _isRewardedReady = MutableStateFlow(false)
     val isRewardedReady: StateFlow<Boolean> = _isRewardedReady.asStateFlow()
@@ -58,7 +65,7 @@ object TunoAdManager {
     private val _homeNativeAd = MutableStateFlow<NativeAdDetails?>(null)
     val homeNativeAd: StateFlow<NativeAdDetails?> = _homeNativeAd.asStateFlow()
 
-    private fun isRunningOnEmulator(): Boolean {
+    private fun detectEmulator(): Boolean {
         val fingerprint = Build.FINGERPRINT.lowercase()
         val model = Build.MODEL.lowercase()
         val hardware = Build.HARDWARE.lowercase()
@@ -91,7 +98,7 @@ object TunoAdManager {
     }
 
     fun initialize(context: Context) {
-        if (isRunningOnEmulator()) return
+        if (isEmulator) return
         val appContext = context.applicationContext
         if (isInitialized) {
             refreshIfNeeded(appContext)
@@ -100,11 +107,22 @@ object TunoAdManager {
         isInitialized = true
         mainHandler.post {
             try {
-                StartAppSDK.setTestAdsEnabled(BuildConfig.DEBUG)
                 StartAppSDK.initParams(appContext, START_IO_APP_ID)
                     .setReturnAdsEnabled(false)
                     .setCallback {
                         mainHandler.post {
+                            try {
+                                StartAppSDK.setTestAdsEnabled(BuildConfig.DEBUG)
+                                StartAppSDK.setUserConsent(
+                                    appContext,
+                                    "pas",
+                                    System.currentTimeMillis(),
+                                    true
+                                )
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Start.io post-init config warning: ${e.localizedMessage}")
+                            }
+                            _isSdkInitialized.value = true
                             preloadRewardedAd(appContext)
                             loadHomeNativeAd(appContext)
                         }
@@ -118,14 +136,15 @@ object TunoAdManager {
     }
 
     fun refreshIfNeeded(context: Context) {
-        if (isRunningOnEmulator()) return
+        if (isEmulator) return
         val appContext = context.applicationContext
         if (!isInitialized) {
             initialize(appContext)
             return
         }
-        if (cachedRewardedAd == null && !isLoadingRewarded) {
-            rewardedRetryCount = 0
+        if (!_isSdkInitialized.value) return
+        if (cachedDownloadAd == null && !isLoadingDownloadAd) {
+            downloadAdRetryCount = 0
             preloadRewardedAd(appContext)
         }
         if (_homeNativeAd.value == null && !isLoadingNative) {
@@ -135,50 +154,67 @@ object TunoAdManager {
     }
 
     fun preloadRewardedAd(context: Context) {
-        if (isRunningOnEmulator()) return
+        if (isEmulator || !_isSdkInitialized.value) return
         val appContext = context.applicationContext
         mainHandler.post {
-            if (cachedRewardedAd != null || isLoadingRewarded) return@post
-            isLoadingRewarded = true
+            if (cachedDownloadAd != null || isLoadingDownloadAd) return@post
+            isLoadingDownloadAd = true
             _isRewardedLoading.value = true
+            loadDownloadAdMode(appContext, StartAppAd.AdMode.REWARDED_VIDEO, allowInterstitialFallback = true)
+        }
+    }
 
-            try {
-                val rewardedAd = StartAppAd(appContext)
-                rewardedAd.loadAd(
-                    StartAppAd.AdMode.REWARDED_VIDEO,
-                    object : AdEventListener {
-                        override fun onReceiveAd(ad: Ad) {
-                            isLoadingRewarded = false
-                            _isRewardedLoading.value = false
-                            rewardedRetryCount = 0
-                            cachedRewardedAd = rewardedAd
-                            _isRewardedReady.value = true
-                            Log.i(TAG, "Start.io Rewarded ad loaded")
+    private fun loadDownloadAdMode(
+        appContext: Context,
+        mode: StartAppAd.AdMode,
+        allowInterstitialFallback: Boolean
+    ) {
+        try {
+            val adInstance = StartAppAd(appContext)
+            adInstance.loadAd(
+                mode,
+                object : AdEventListener {
+                    override fun onReceiveAd(ad: Ad) {
+                        isLoadingDownloadAd = false
+                        _isRewardedLoading.value = false
+                        downloadAdRetryCount = 0
+                        cachedDownloadAd = adInstance
+                        cachedDownloadAdIsRewardedVideo = (mode == StartAppAd.AdMode.REWARDED_VIDEO)
+                        _isRewardedReady.value = true
+                        Log.i(TAG, "Start.io download ad loaded (mode=$mode)")
+                    }
+
+                    override fun onFailedToReceiveAd(ad: Ad?) {
+                        Log.w(TAG, "Start.io $mode failed: ${ad?.errorMessage}")
+                        if (allowInterstitialFallback && mode == StartAppAd.AdMode.REWARDED_VIDEO) {
+                            // Fall back to Start.io Automatic Interstitial (much higher fill on new App IDs)
+                            loadDownloadAdMode(
+                                appContext,
+                                StartAppAd.AdMode.AUTOMATIC,
+                                allowInterstitialFallback = false
+                            )
+                            return
                         }
-
-                        override fun onFailedToReceiveAd(ad: Ad?) {
-                            isLoadingRewarded = false
-                            _isRewardedLoading.value = false
-                            cachedRewardedAd = null
-                            _isRewardedReady.value = false
-                            Log.w(TAG, "Start.io Rewarded ad failed: ${ad?.errorMessage}")
-                            if (rewardedRetryCount < MAX_RETRY_ATTEMPTS) {
-                                rewardedRetryCount++
-                                mainHandler.postDelayed({ preloadRewardedAd(appContext) }, RETRY_DELAY_MS)
-                            }
+                        isLoadingDownloadAd = false
+                        _isRewardedLoading.value = false
+                        cachedDownloadAd = null
+                        _isRewardedReady.value = false
+                        if (downloadAdRetryCount < MAX_RETRY_ATTEMPTS) {
+                            downloadAdRetryCount++
+                            mainHandler.postDelayed({ preloadRewardedAd(appContext) }, RETRY_DELAY_MS)
                         }
                     }
-                )
-            } catch (e: Exception) {
-                isLoadingRewarded = false
-                _isRewardedLoading.value = false
-                Log.w(TAG, "Start.io Rewarded load error: ${e.localizedMessage}")
-            }
+                }
+            )
+        } catch (e: Exception) {
+            isLoadingDownloadAd = false
+            _isRewardedLoading.value = false
+            Log.w(TAG, "Start.io download ad load error: ${e.localizedMessage}")
         }
     }
 
     fun loadHomeNativeAd(context: Context) {
-        if (isRunningOnEmulator()) return
+        if (isEmulator || !_isSdkInitialized.value) return
         val appContext = context.applicationContext
         mainHandler.post {
             if (isLoadingNative) return@post
@@ -221,8 +257,8 @@ object TunoAdManager {
     }
 
     /**
-     * Shows a preloaded Start.io Rewarded Video Ad before starting a song download.
-     * If no ad is currently filled (e.g., offline or no inventory), invokes [onUnavailable]
+     * Shows a preloaded Start.io Rewarded Video (or Automatic Interstitial fallback) before
+     * starting a song download. If no ad is filled (e.g., offline), invokes [onUnavailable]
      * gracefully so downloads are never blocked on a dead-end button.
      */
     fun showRewardedAdForDownload(
@@ -233,20 +269,28 @@ object TunoAdManager {
         onFinished: () -> Unit
     ) {
         mainHandler.post {
-            val ad = cachedRewardedAd
+            val ad = cachedDownloadAd
+            val isRewardedVideo = cachedDownloadAdIsRewardedVideo
             if (ad == null) {
                 _isRewardedReady.value = false
-                rewardedRetryCount = 0
+                downloadAdRetryCount = 0
                 preloadRewardedAd(activity.applicationContext)
                 onUnavailable()
                 onFinished()
                 return@post
             }
 
-            cachedRewardedAd = null
+            cachedDownloadAd = null
             _isRewardedReady.value = false
             var rewardGranted = false
             var finishedCalled = false
+
+            fun grantRewardOnce() {
+                if (!rewardGranted) {
+                    rewardGranted = true
+                    onRewardEarned()
+                }
+            }
 
             fun finishOnce() {
                 if (!finishedCalled) {
@@ -255,26 +299,27 @@ object TunoAdManager {
                 }
             }
 
-            ad.setVideoListener {
-                if (!rewardGranted) {
-                    rewardGranted = true
-                    onRewardEarned()
+            if (isRewardedVideo) {
+                ad.setVideoListener {
+                    grantRewardOnce()
                 }
             }
 
             val shown = ad.showAd(
                 object : AdDisplayListener {
                     override fun adHidden(displayedAd: Ad) {
-                        rewardedRetryCount = 0
+                        downloadAdRetryCount = 0
                         preloadRewardedAd(activity.applicationContext)
-                        if (!rewardGranted) {
+                        if (!isRewardedVideo) {
+                            grantRewardOnce()
+                        } else if (!rewardGranted) {
                             onDismissedWithoutReward()
                         }
                         finishOnce()
                     }
 
                     override fun adDisplayed(displayedAd: Ad) {
-                        // Video ad is now visible on screen
+                        // Ad is now visible on screen
                     }
 
                     override fun adClicked(displayedAd: Ad) {
@@ -282,8 +327,8 @@ object TunoAdManager {
                     }
 
                     override fun adNotDisplayed(displayedAd: Ad) {
-                        Log.w(TAG, "Start.io Rewarded ad not displayed: ${displayedAd.errorMessage}")
-                        rewardedRetryCount = 0
+                        Log.w(TAG, "Start.io download ad not displayed: ${displayedAd.errorMessage}")
+                        downloadAdRetryCount = 0
                         preloadRewardedAd(activity.applicationContext)
                         if (!rewardGranted) {
                             onUnavailable()
@@ -294,7 +339,7 @@ object TunoAdManager {
             )
 
             if (!shown) {
-                rewardedRetryCount = 0
+                downloadAdRetryCount = 0
                 preloadRewardedAd(activity.applicationContext)
                 onUnavailable()
                 finishOnce()

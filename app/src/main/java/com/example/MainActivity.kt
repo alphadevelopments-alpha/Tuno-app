@@ -171,6 +171,7 @@ fun TunoRootApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val isAdSdkReady by TunoAdManager.isSdkInitialized.collectAsStateWithLifecycle()
     val isRewardedAdReady by TunoAdManager.isRewardedReady.collectAsStateWithLifecycle()
     val isRewardedAdLoading by TunoAdManager.isRewardedLoading.collectAsStateWithLifecycle()
     val homeNativeAd by TunoAdManager.homeNativeAd.collectAsStateWithLifecycle()
@@ -305,6 +306,7 @@ fun TunoRootApp(
                 ConsumerMainShell(
                     uiState = uiState,
                     playbackState = playbackState,
+                    isAdSdkReady = isAdSdkReady,
                     homeNativeAd = homeNativeAd,
                     onSelectTab = { viewModel.selectTab(it) },
                     onSearchQueryChange = { viewModel.updateSearchQuery(it) },
@@ -422,6 +424,7 @@ fun TunoRootApp(
 private fun ConsumerMainShell(
     uiState: TunoUiState,
     playbackState: PlaybackState,
+    isAdSdkReady: Boolean,
     homeNativeAd: NativeAdDetails?,
     onSelectTab: (ConsumerTab) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -501,6 +504,7 @@ private fun ConsumerMainShell(
                         ConsumerTabContent(
                             uiState = uiState,
                             activeSongId = playbackState.currentSong?.id,
+                            isAdSdkReady = isAdSdkReady,
                             homeNativeAd = homeNativeAd,
                             bottomContentPadding = if (hasMiniPlayer) 104.dp else 28.dp,
                             onSearchQueryChange = onSearchQueryChange,
@@ -614,6 +618,7 @@ private fun ConsumerMainShell(
                         ConsumerTabContent(
                             uiState = uiState,
                             activeSongId = playbackState.currentSong?.id,
+                            isAdSdkReady = isAdSdkReady,
                             homeNativeAd = homeNativeAd,
                             bottomContentPadding = 24.dp,
                             onSearchQueryChange = onSearchQueryChange,
@@ -648,6 +653,7 @@ private fun ConsumerMainShell(
 private fun ConsumerTabContent(
     uiState: TunoUiState,
     activeSongId: Long?,
+    isAdSdkReady: Boolean,
     homeNativeAd: NativeAdDetails?,
     bottomContentPadding: androidx.compose.ui.unit.Dp,
     onSearchQueryChange: (String) -> Unit,
@@ -691,6 +697,7 @@ private fun ConsumerTabContent(
             onDownloadSong = onDownloadSong,
             onShareSong = onShareSong,
             onAddToPlaylist = onOpenAddToPlaylistSheet,
+            isAdSdkReady = isAdSdkReady,
             nativeAd = homeNativeAd
         )
 

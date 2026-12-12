@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,6 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +67,91 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPure
 import com.example.ui.theme.TextSecondary
+import com.startapp.sdk.ads.banner.Banner
+import com.startapp.sdk.ads.banner.BannerListener
 import com.startapp.sdk.ads.nativead.NativeAdDetails
+
+/**
+ * High-fill Start.io Standard Banner wrapped cleanly in Tuno's dark-glass surface.
+ * Skips WebView creation completely on emulators or before SDK initialization completes.
+ * Remains visually unobtrusive until Start.io delivers an ad via [BannerListener.onReceiveAd].
+ */
+@Composable
+fun TunoBannerAdSlot(
+    isSdkReady: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (!isSdkReady || TunoAdManager.isEmulator) return
+
+    var isBannerLoaded by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isBannerLoaded) {
+                    Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    DeepIndigoSurface.copy(alpha = 0.92f),
+                                    ElevatedGlassSurface.copy(alpha = 0.84f)
+                                )
+                            )
+                        )
+                        .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                        .padding(vertical = 8.dp, horizontal = 8.dp)
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("home_banner_ad_slot"),
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .wrapContentHeight(),
+            factory = { context ->
+                val container = FrameLayout(context).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                val banner = Banner(
+                    context,
+                    object : BannerListener {
+                        override fun onReceiveAd(bannerView: View) {
+                            isBannerLoaded = true
+                        }
+
+                        override fun onFailedToReceiveAd(bannerView: View) {
+                            isBannerLoaded = false
+                        }
+
+                        override fun onImpression(bannerView: View) {
+                            // Impression recorded by Start.io SDK
+                        }
+
+                        override fun onClick(bannerView: View) {
+                            // Click handled by Start.io SDK
+                        }
+                    }
+                )
+                val bannerParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+                container.addView(banner, bannerParams)
+                banner.loadAd()
+                container
+            }
+        )
+    }
+}
 
 /**
  * Policy-compliant dark-glass Start.io Native Ad card styled to harmonize

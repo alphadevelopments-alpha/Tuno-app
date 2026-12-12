@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
@@ -36,11 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,7 +51,6 @@ import com.example.ui.theme.DeepIndigoSurface
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.NeonViolet
-import com.example.ui.theme.PulseMagenta
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPure
 import com.example.ui.theme.TextSecondary
@@ -259,66 +255,6 @@ fun SearchScreen(
                                     accentColor = ElectricCyan,
                                     onClick = { onSearchQueryChange(language) }
                                 )
-                            }
-                        }
-                    }
-                }
-
-                // Quick Browse by Track Type
-                item(key = "browse_track_types") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = PulseMagenta,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Track Type",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPure
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            TunoMetadataOptions.TRACK_TYPES.forEach { type ->
-                                val accent = if (type == TunoMetadataOptions.TYPE_BGM_RINGTONE) {
-                                    PulseMagenta
-                                } else {
-                                    ElectricCyan
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(
-                                                    accent.copy(alpha = 0.22f),
-                                                    DeepIndigoSurface.copy(alpha = 0.85f)
-                                                )
-                                            )
-                                        )
-                                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                        .clickable { onSearchQueryChange(type) }
-                                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = type,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TextPure,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
                     }

@@ -1,0 +1,6 @@
+{
+  "name": "Tuno",
+  "description": "Cinematic dark-mode music streaming app with audio-reactive 4-border waveform player, universal metadata search, custom playlists, and admin music upload dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,17 @@
+Copyright (c) 2026 ALPHA Developments. All Rights Reserved.
+
+App Name: Tuno — The Soul of Your Music
+Package ID: com.aistudio.tuno.mxvqrz
+Contact: alphadevelopments.alpha@gmail.com
+
+PROPRIETARY SOFTWARE LICENSE
+All source code, UI designs, custom graphics, branding, and assets in this
+repository are the exclusive intellectual property of ALPHA Developments.
+No part of this software may be copied, distributed, modified, or used
+commercially without prior written permission from the copyright holder.
+
+THIRD-PARTY CONTENT & TRADEMARKS
+All music recordings, soundtracks, album artwork, and third-party trademarks
+displayed or streamed within the application remain the property of their
+respective copyright owners. For copyright or DMCA takedown inquiries,
+please contact alphadevelopments.alpha@gmail.com.

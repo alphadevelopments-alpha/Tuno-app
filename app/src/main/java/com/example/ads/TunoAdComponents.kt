@@ -114,6 +114,10 @@ fun TunoBannerAdSlot(
                 .fillMaxWidth()
                 .wrapContentHeight(),
             factory = { context ->
+                val density = context.resources.displayMetrics.density
+                val bannerWidthPx = (320 * density).toInt()
+                val bannerHeightPx = (50 * density).toInt()
+
                 val container = FrameLayout(context).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -125,14 +129,16 @@ fun TunoBannerAdSlot(
                     object : BannerListener {
                         override fun onReceiveAd(bannerView: View) {
                             isBannerLoaded = true
+                            TunoAdManager.reportBannerStatus("Loaded")
                         }
 
                         override fun onFailedToReceiveAd(bannerView: View) {
                             isBannerLoaded = false
+                            TunoAdManager.reportBannerStatus("Unfilled (NO FILL)")
                         }
 
                         override fun onImpression(bannerView: View) {
-                            // Impression recorded by Start.io SDK
+                            TunoAdManager.reportBannerStatus("Loaded · Impression Recorded")
                         }
 
                         override fun onClick(bannerView: View) {
@@ -141,12 +147,13 @@ fun TunoBannerAdSlot(
                     }
                 )
                 val bannerParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    bannerWidthPx,
+                    bannerHeightPx,
                     Gravity.CENTER
                 )
                 container.addView(banner, bannerParams)
-                banner.loadAd()
+                TunoAdManager.reportBannerStatus("Requesting Banner…")
+                banner.loadAd(320, 50)
                 container
             }
         )

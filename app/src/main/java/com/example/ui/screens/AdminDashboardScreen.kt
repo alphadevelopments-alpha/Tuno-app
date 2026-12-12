@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,12 +60,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ads.AdDiagnosticsState
+import com.example.ads.TunoAdManager
 import com.example.data.local.AlbumEntity
 import com.example.data.local.SongEntity
 import com.example.ui.components.GlassCard
@@ -101,6 +108,8 @@ fun AdminDashboardScreen(
     onDeleteAlbum: (AlbumEntity) -> Unit,
     onLogout: () -> Unit
 ) {
+    val context = LocalContext.current
+    val adDiagnostics by TunoAdManager.diagnostics.collectAsStateWithLifecycle()
     var albumPendingDelete by remember { mutableStateOf<AlbumEntity?>(null) }
 
     val targetDeleteAlbum = albumPendingDelete
@@ -337,6 +346,25 @@ fun AdminDashboardScreen(
                             }
                         }
                     }
+                }
+
+                // Start.io Monetization & Live Ad Diagnostics (Admin-only)
+                item(key = "startio_ad_monitor") {
+                    StartIoAdMonitorCard(
+                        diagnostics = adDiagnostics,
+                        onRetryLiveAds = {
+                            TunoAdManager.forceReloadAllAds(context)
+                            Toast.makeText(context, "Refreshing Start.io live ads…", Toast.LENGTH_SHORT).show()
+                        },
+                        onPreviewSampleAd = {
+                            val activity = context as? Activity
+                            if (activity != null) {
+                                TunoAdManager.showAdminSampleAdPreview(activity) { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    )
                 }
 
                 // Primary Upload Hero Action Card
@@ -758,5 +786,164 @@ private fun AdminMetricCard(
             Text(value, style = MaterialTheme.typography.headlineMedium, color = TextPure)
             Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
+    }
+}
+
+@Composable
+private fun StartIoAdMonitorCard(
+    diagnostics: AdDiagnosticsState,
+    onRetryLiveAds: () -> Unit,
+    onPreviewSampleAd: () -> Unit
+) {
+    val modeLabel = if (diagnostics.isLiveMode) "LIVE ADS" else "TEST ADS"
+    val modeColor = if (diagnostics.isLiveMode) MintWave else CinemaGold
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        borderColor = ElectricCyan.copy(alpha = 0.35f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_startio_monitor_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Start.io Monetization Status",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPure
+                    )
+                    Text(
+                        text = "App ID: ${diagnostics.appId} · ${if (diagnostics.isEmulatorDevice) "Emulator" else "Real Device"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(modeColor.copy(alpha = 0.16f))
+                        .border(1.dp, modeColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = modeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = modeColor
+                    )
+                }
+            }
+
+            AdStatusRow(label = "SDK", value = diagnostics.sdkStatus)
+            AdStatusRow(label = "Home Banner", value = diagnostics.bannerStatus)
+            AdStatusRow(label = "Download Ad", value = diagnostics.downloadAdStatus)
+            AdStatusRow(label = "Home Native", value = diagnostics.nativeAdStatus)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRetryLiveAds,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("admin_retry_ads_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Retry Live Ads",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ElectricCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = onPreviewSampleAd,
+                    enabled = !diagnostics.isPreviewLoading,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CinemaGold.copy(alpha = 0.2f),
+                        contentColor = CinemaGold
+                    ),
+                    border = BorderStroke(1.dp, CinemaGold.copy(alpha = 0.55f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("admin_preview_sample_ad_button")
+                ) {
+                    if (diagnostics.isPreviewLoading) {
+                        CircularProgressIndicator(
+                            color = CinemaGold,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Preview Ad",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdStatusRow(label: String, value: String) {
+    val isGood = value.startsWith("Initialized") || value.startsWith("Loaded") || value.startsWith("Ready")
+    val isError = value.startsWith("Unfilled") || value.startsWith("Error")
+    val statusColor = when {
+        isGood -> MintWave
+        isError -> CinemaGold
+        else -> TextSecondary
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = TextMuted
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            color = statusColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

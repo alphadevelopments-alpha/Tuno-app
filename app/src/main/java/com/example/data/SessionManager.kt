@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
 
 private val Context.sessionDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "tuno_session_prefs"
@@ -30,8 +31,10 @@ sealed interface LoginResult {
 class SessionManager(private val context: Context) {
 
     companion object {
-        const val ADMIN_EMAIL = "tunomusic34@gmail.com"
-        const val ADMIN_PASSWORD = "TunoMusic@1529"
+        const val ADMIN_EMAIL = "alphadevelopments.alpha@gmail.com"
+        private const val ADMIN_PASSWORD_SALT = "tuno_alpha_admin_v2:"
+        private const val ADMIN_PASSWORD_SHA256 =
+            "ef79d9413db36480bc3b5ed63e948503752cc97e77dec8aa536c7411ee0c50a4"
 
         private val KEY_IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         private val KEY_EMAIL = stringPreferencesKey("user_email")
@@ -40,12 +43,15 @@ class SessionManager(private val context: Context) {
     }
 
     val sessionFlow: Flow<UserSession> = context.sessionDataStore.data.map { prefs ->
+        val savedEmail = prefs[KEY_EMAIL] ?: ""
+        val savedIsAdmin = (prefs[KEY_IS_ADMIN] ?: false) &&
+            savedEmail.equals(ADMIN_EMAIL, ignoreCase = true)
         UserSession(
             isLoaded = true,
             isLoggedIn = prefs[KEY_IS_LOGGED_IN] ?: false,
-            email = prefs[KEY_EMAIL] ?: "",
+            email = savedEmail,
             displayName = prefs[KEY_DISPLAY_NAME] ?: "",
-            isAdmin = prefs[KEY_IS_ADMIN] ?: false
+            isAdmin = savedIsAdmin
         )
     }
 
@@ -59,11 +65,12 @@ class SessionManager(private val context: Context) {
         }
 
         val isAdminEmail = email.equals(ADMIN_EMAIL, ignoreCase = true)
-        if (isAdminEmail && password != ADMIN_PASSWORD) {
+        val isPasswordValid = if (isAdminEmail) verifyAdminPassword(password) else false
+        if (isAdminEmail && !isPasswordValid) {
             return LoginResult.Error("Incorrect password for admin account.")
         }
 
-        val isAdmin = isAdminEmail && password == ADMIN_PASSWORD
+        val isAdmin = isAdminEmail && isPasswordValid
         val displayName = if (isAdmin) {
             "Tuno Admin"
         } else {
@@ -98,6 +105,16 @@ class SessionManager(private val context: Context) {
         context.sessionDataStore.edit { prefs ->
             prefs.clear()
         }
+    }
+
+    private fun verifyAdminPassword(password: String): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest((ADMIN_PASSWORD_SALT + password).toByteArray(Charsets.UTF_8))
+        val computedHex = digest.joinToString("") { "%02x".format(it) }
+        return MessageDigest.isEqual(
+            computedHex.toByteArray(Charsets.US_ASCII),
+            ADMIN_PASSWORD_SHA256.toByteArray(Charsets.US_ASCII)
+        )
     }
 
     private fun isValidEmail(email: String): Boolean {

@@ -15,6 +15,7 @@
     <string name="logout_button">Log Out</string>
     <string name="search_placeholder">Search song, movie, language, genre, year, BGM…</string>
     <string name="admin_dashboard_title">Admin Studio</string>
+    <string name="admin_search_placeholder">Search songs or albums to manage or delete…</string>
     <string name="upload_music_button">Upload</string>
     <string name="single_song_option">Single Song</string>
     <string name="album_option">Album</string>

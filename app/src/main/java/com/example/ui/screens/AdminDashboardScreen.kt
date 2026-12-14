@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +48,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +83,7 @@ import com.example.ui.components.TunoGeometricLogo
 import com.example.ui.components.TunoObsidianBackground
 import com.example.ui.theme.CinemaGold
 import com.example.ui.theme.CoralError
+import com.example.ui.theme.DeepIndigoSurface
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.MidnightSlate
@@ -88,6 +94,12 @@ import com.example.ui.theme.PulseMagenta
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPure
 import com.example.ui.theme.TextSecondary
+
+private enum class AdminCatalogFilter(val label: String) {
+    ALL("All"),
+    ALBUMS("Albums"),
+    SONGS("Songs")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,6 +123,57 @@ fun AdminDashboardScreen(
     val context = LocalContext.current
     val adDiagnostics by TunoAdManager.diagnostics.collectAsStateWithLifecycle()
     var albumPendingDelete by remember { mutableStateOf<AlbumEntity?>(null) }
+    var songPendingDelete by remember { mutableStateOf<SongEntity?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(AdminCatalogFilter.ALL) }
+
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val queryTokens = remember(trimmedQuery) {
+        trimmedQuery.lowercase()
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+    }
+
+    val filteredAlbums = remember(albums, queryTokens) {
+        if (queryTokens.isEmpty()) {
+            albums
+        } else {
+            albums.filter { album ->
+                val haystack = listOf(
+                    album.title,
+                    album.movieTitle,
+                    album.musicDirector
+                ).joinToString(" ").lowercase()
+                queryTokens.all { token -> haystack.contains(token) }
+            }
+        }
+    }
+
+    val filteredSongs = remember(allSongs, queryTokens) {
+        if (queryTokens.isEmpty()) {
+            allSongs
+        } else {
+            allSongs.filter { song ->
+                val haystack = listOf(
+                    song.songTitle,
+                    song.movieTitle,
+                    song.albumTitle,
+                    song.singerName,
+                    song.musicDirector,
+                    song.actorName,
+                    song.actressName,
+                    song.language,
+                    song.genre,
+                    song.releaseYear
+                ).joinToString(" ").lowercase()
+                queryTokens.all { token -> haystack.contains(token) }
+            }
+        }
+    }
+
+    val showAlbumsSection = selectedFilter != AdminCatalogFilter.SONGS
+    val showSongsSection = selectedFilter != AdminCatalogFilter.ALBUMS
 
     val targetDeleteAlbum = albumPendingDelete
     if (targetDeleteAlbum != null) {
@@ -145,6 +208,44 @@ fun AdminDashboardScreen(
             },
             dismissButton = {
                 TextButton(onClick = { albumPendingDelete = null }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    val targetDeleteSong = songPendingDelete
+    if (targetDeleteSong != null) {
+        AlertDialog(
+            onDismissRequest = { songPendingDelete = null },
+            containerColor = MidnightSlate,
+            titleContentColor = TextPure,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = "Delete Song?",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = "Remove \"${targetDeleteSong.songTitle}\" (${targetDeleteSong.movieTitle}) permanently from the catalog?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteSong(targetDeleteSong)
+                        songPendingDelete = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_song_button")
+                ) {
+                    Text("Delete", color = CoralError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { songPendingDelete = null }) {
                     Text("Cancel", color = TextSecondary)
                 }
             }
@@ -270,6 +371,110 @@ fun AdminDashboardScreen(
                     }
                 }
 
+                // Quick Catalog Search Bar (jumps straight to matching albums & songs for fast management/deletion)
+                item(key = "admin_catalog_search") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.admin_search_placeholder),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search catalog",
+                                    tint = ElectricCyan
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            selectedFilter = AdminCatalogFilter.ALL
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("admin_clear_search_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Clear search",
+                                            tint = TextSecondary
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ElectricCyan,
+                                unfocusedBorderColor = GlassBorder,
+                                focusedContainerColor = DeepIndigoSurface.copy(alpha = 0.88f),
+                                unfocusedContainerColor = DeepIndigoSurface.copy(alpha = 0.65f),
+                                focusedTextColor = TextPure,
+                                unfocusedTextColor = TextPure
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_search_input")
+                        )
+
+                        if (isSearching || selectedFilter != AdminCatalogFilter.ALL) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AdminCatalogFilter.entries.forEach { filter ->
+                                    val isSelected = selectedFilter == filter
+                                    val count = when (filter) {
+                                        AdminCatalogFilter.ALL -> filteredAlbums.size + filteredSongs.size
+                                        AdminCatalogFilter.ALBUMS -> filteredAlbums.size
+                                        AdminCatalogFilter.SONGS -> filteredSongs.size
+                                    }
+                                    val accent = when (filter) {
+                                        AdminCatalogFilter.ALL -> ElectricCyan
+                                        AdminCatalogFilter.ALBUMS -> NeonViolet
+                                        AdminCatalogFilter.SONGS -> MintWave
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isSelected) accent.copy(alpha = 0.22f)
+                                                else DeepIndigoSurface.copy(alpha = 0.65f)
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isSelected) accent else GlassBorder,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable { selectedFilter = filter }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .testTag("admin_filter_${filter.name.lowercase()}")
+                                    ) {
+                                        Text(
+                                            text = "${filter.label} ($count)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) accent else TextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!isSearching) {
                 // Cloud Storage & Sync Status Banner
                 item(key = "cloud_status_banner") {
                     val accent = if (isCloudConfigured) MintWave else ElectricCyan
@@ -477,8 +682,56 @@ fun AdminDashboardScreen(
                         )
                     }
                 }
+                }
 
-                if (albums.isNotEmpty()) {
+                if (isSearching &&
+                    (!showAlbumsSection || filteredAlbums.isEmpty()) &&
+                    (!showSongsSection || filteredSongs.isEmpty())
+                ) {
+                    item(key = "admin_search_empty") {
+                        GlassCard(
+                            cornerRadius = 20.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("admin_search_empty_card")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "No results for \"$trimmedQuery\"",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPure
+                                )
+                                Text(
+                                    text = "Try a song title, album name, movie, singer, music director, or year.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                                TextButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        selectedFilter = AdminCatalogFilter.ALL
+                                    }
+                                ) {
+                                    Text("Clear Search", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showAlbumsSection && filteredAlbums.isNotEmpty()) {
                     item(key = "albums_catalog_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -491,14 +744,18 @@ fun AdminDashboardScreen(
                                 color = TextPure
                             )
                             Text(
-                                text = "${albums.size} album${if (albums.size == 1) "" else "s"}",
+                                text = if (isSearching) {
+                                    "${filteredAlbums.size} of ${albums.size} album${if (albums.size == 1) "" else "s"}"
+                                } else {
+                                    "${albums.size} album${if (albums.size == 1) "" else "s"}"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = TextMuted
+                                color = if (isSearching) NeonViolet else TextMuted
                             )
                         }
                     }
 
-                    items(albums, key = { "admin_album_${it.id}" }) { album ->
+                    items(filteredAlbums, key = { "admin_album_${it.id}" }) { album ->
                         val trackCount = allSongs.count { it.albumId == album.id }
                         GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -590,6 +847,7 @@ fun AdminDashboardScreen(
                     }
                 }
 
+                if (showSongsSection && (!isSearching || filteredSongs.isNotEmpty())) {
                 item(key = "catalog_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -602,14 +860,18 @@ fun AdminDashboardScreen(
                             color = TextPure
                         )
                         Text(
-                            text = "${allSongs.size} song${if (allSongs.size == 1) "" else "s"}",
+                            text = if (isSearching) {
+                                "${filteredSongs.size} of ${allSongs.size} song${if (allSongs.size == 1) "" else "s"}"
+                            } else {
+                                "${allSongs.size} song${if (allSongs.size == 1) "" else "s"}"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextMuted
+                            color = if (isSearching) ElectricCyan else TextMuted
                         )
                     }
                 }
 
-                items(allSongs, key = { "admin_song_${it.id}" }) { song ->
+                items(filteredSongs, key = { "admin_song_${it.id}" }) { song ->
                     GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -703,8 +965,10 @@ fun AdminDashboardScreen(
                                 )
                             }
                             IconButton(
-                                onClick = { onDeleteSong(song) },
-                                modifier = Modifier.size(48.dp)
+                                onClick = { songPendingDelete = song },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("admin_delete_song_${song.id}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
@@ -714,6 +978,7 @@ fun AdminDashboardScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
